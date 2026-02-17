@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Classic Tennis Game</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a0a0a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Courier New', monospace;
+    color: #fff;
+  }
+  h1 {
+    font-size: 2rem;
+    letter-spacing: 0.3em;
+    margin-bottom: 12px;
+    color: #e8e8e8;
+    text-transform: uppercase;
+  }
+  #info {
+    font-size: 0.85rem;
+    color: #888;
+    margin-bottom: 16px;
+    letter-spacing: 0.1em;
+  }
+  canvas {
+    border: 2px solid #333;
+    display: block;
+    background: #111;
+  }
+  #controls {
+    margin-top: 14px;
+    font-size: 0.8rem;
+    color: #555;
+    text-align: center;
+    line-height: 1.8;
+    letter-spacing: 0.05em;
+  }
+  #message {
+    position: absolute;
+    font-size: 1.4rem;
+    letter-spacing: 0.2em;
+    color: #fff;
+    text-shadow: 0 0 20px rgba(255,255,255,0.5);
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+
+<h1>TENNIS</h1>
+<div id="info">Player (Left) vs CPU (Right)</div>
+<div style="position:relative; display:inline-block;">
+  <canvas id="game" width="800" height="500"></canvas>
+  <div id="message"></div>
+</div>
+<div id="controls">
+  W / S キー または ↑ / ↓ キー : パドル移動 &nbsp;|&nbsp; SPACE : スタート / ポーズ<br>
+  先に <strong style="color:#fff">7点</strong> 取った方の勝ち
+</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+const msgEl = document.getElementById('message');
+
+// --- Settings ---
+const PADDLE_W = 12;
+const PADDLE_H = 90;
+const BALL_SIZE = 10;
+const WINNING_SCORE = 7;
+const PADDLE_SPEED = 6;
+const BALL_SPEED_INIT = 5;
+const CPU_SPEED = 4.5;
+
+// --- State ---
+const state = {
+  running: false,
+  over: false,
+  playerScore: 0,
+  cpuScore: 0,
+};
+
+const player = { x: 30, y: H / 2 - PADDLE_H / 2, dy: 0 };
+const cpu    = { x: W - 30 - PADDLE_W, y: H / 2 - PADDLE_H / 2 };
+
+const ball = { x: 0, y: 0, dx: 0, dy: 0 };
+
+const keys = {};
+
+function resetBall(direction = 1) {
+  ball.x = W / 2;
+  ball.y = H / 2;
+  const angle = (Math.random() * 40 - 20) * Math.PI / 180;
+  ball.dx = BALL_SPEED_INIT * direction * Math.cos(angle);
+  ball.dy = BALL_SPEED_INIT * Math.sin(angle);
+}
+
+function showMessage(text) {
+  msgEl.textContent = text;
+  msgEl.style.left = '50%';
+  msgEl.style.top = '50%';
+  msgEl.style.transform = 'translate(-50%, -50%)';
+}
+
+function clearMessage() {
+  msgEl.textContent = '';
+}
+
+function startGame() {
+  if (state.over) {
+    state.playerScore = 0;
+    state.cpuScore = 0;
+    state.over = false;
+    player.y = H / 2 - PADDLE_H / 2;
+    cpu.y    = H / 2 - PADDLE_H / 2;
+  }
+  resetBall(Math.random() < 0.5 ? 1 : -1);
+  state.running = true;
+  clearMessage();
+}
+
+// --- Input ---
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!state.running) {
+      startGame();
+    } else {
+      state.running = false;
+      showMessage('PAUSE');
+    }
+  }
+});
+document.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// --- Physics ---
+function update() {
+  if (!state.running) return;
+
+  // Player paddle
+  if (keys['KeyW'] || keys['ArrowUp']) {
+    player.y = Math.max(0, player.y - PADDLE_SPEED);
+  }
+  if (keys['KeyS'] || keys['ArrowDown']) {
+    player.y = Math.min(H - PADDLE_H, player.y + PADDLE_SPEED);
+  }
+
+  // CPU AI
+  const cpuCenter = cpu.y + PADDLE_H / 2;
+  if (cpuCenter < ball.y - 5) {
+    cpu.y = Math.min(H - PADDLE_H, cpu.y + CPU_SPEED);
+  } else if (cpuCenter > ball.y + 5) {
+    cpu.y = Math.max(0, cpu.y - CPU_SPEED);
+  }
+
+  // Ball movement
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // Top / bottom bounce
+  if (ball.y <= 0) {
+    ball.y = 0;
+    ball.dy = Math.abs(ball.dy);
+  } else if (ball.y + BALL_SIZE >= H) {
+    ball.y = H - BALL_SIZE;
+    ball.dy = -Math.abs(ball.dy);
+  }
+
+  // Player paddle collision
+  if (
+    ball.dx < 0 &&
+    ball.x <= player.x + PADDLE_W &&
+    ball.x >= player.x &&
+    ball.y + BALL_SIZE >= player.y &&
+    ball.y <= player.y + PADDLE_H
+  ) {
+    ball.x = player.x + PADDLE_W;
+    const hitPos = (ball.y + BALL_SIZE / 2 - player.y) / PADDLE_H; // 0~1
+    const angle = (hitPos - 0.5) * 120 * Math.PI / 180;
+    const speed = Math.min(Math.hypot(ball.dx, ball.dy) * 1.05, 18);
+    ball.dx =  speed * Math.cos(angle);
+    ball.dy =  speed * Math.sin(angle);
+  }
+
+  // CPU paddle collision
+  if (
+    ball.dx > 0 &&
+    ball.x + BALL_SIZE >= cpu.x &&
+    ball.x + BALL_SIZE <= cpu.x + PADDLE_W &&
+    ball.y + BALL_SIZE >= cpu.y &&
+    ball.y <= cpu.y + PADDLE_H
+  ) {
+    ball.x = cpu.x - BALL_SIZE;
+    const hitPos = (ball.y + BALL_SIZE / 2 - cpu.y) / PADDLE_H;
+    const angle = (hitPos - 0.5) * 120 * Math.PI / 180;
+    const speed = Math.min(Math.hypot(ball.dx, ball.dy) * 1.05, 18);
+    ball.dx = -speed * Math.cos(angle);
+    ball.dy =  speed * Math.sin(angle);
+  }
+
+  // Scoring
+  if (ball.x < 0) {
+    state.cpuScore++;
+    state.running = false;
+    if (state.cpuScore >= WINNING_SCORE) {
+      state.over = true;
+      showMessage('CPU WIN!  SPACE でリスタート');
+    } else {
+      setTimeout(() => { resetBall(1); state.running = true; }, 1000);
+    }
+  } else if (ball.x > W) {
+    state.playerScore++;
+    state.running = false;
+    if (state.playerScore >= WINNING_SCORE) {
+      state.over = true;
+      showMessage('YOU WIN!  SPACE でリスタート');
+    } else {
+      setTimeout(() => { resetBall(-1); state.running = true; }, 1000);
+    }
+  }
+}
+
+// --- Rendering ---
+function drawRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x, y, w, h);
+}
+
+function drawCircle(x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function drawText(text, x, y, size, color, align = 'center') {
+  ctx.font = `bold ${size}px 'Courier New', monospace`;
+  ctx.textAlign = align;
+  ctx.fillStyle = color;
+  ctx.fillText(text, x, y);
+}
+
+function draw() {
+  // Background
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, W, H);
+
+  // Center line
+  ctx.setLineDash([12, 10]);
+  ctx.strokeStyle = '#2a2a2a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 0);
+  ctx.lineTo(W / 2, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Center circle
+  ctx.strokeStyle = '#1e1e1e';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(W / 2, H / 2, 60, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Scores
+  drawText(state.playerScore, W / 2 - 80, 60, 48, '#ddd');
+  drawText(state.cpuScore,    W / 2 + 80, 60, 48, '#ddd');
+
+  // Labels
+  drawText('PLAYER', W / 4,     90, 12, '#444');
+  drawText('CPU',    W * 3 / 4, 90, 12, '#444');
+
+  // Paddles (with glow effect)
+  // Player paddle
+  ctx.shadowColor = '#4af';
+  ctx.shadowBlur = 10;
+  drawRect(player.x, player.y, PADDLE_W, PADDLE_H, '#4af');
+  ctx.shadowBlur = 0;
+
+  // CPU paddle
+  ctx.shadowColor = '#f74';
+  ctx.shadowBlur = 10;
+  drawRect(cpu.x, cpu.y, PADDLE_W, PADDLE_H, '#f74');
+  ctx.shadowBlur = 0;
+
+  // Ball
+  if (state.running || !state.over) {
+    ctx.shadowColor = '#fff';
+    ctx.shadowBlur = 14;
+    drawRect(ball.x, ball.y, BALL_SIZE, BALL_SIZE, '#fff');
+    ctx.shadowBlur = 0;
+  }
+
+  // Start screen
+  if (!state.running && !state.over && state.playerScore === 0 && state.cpuScore === 0) {
+    ctx.fillStyle = 'rgba(0,0,0,0.4)';
+    ctx.fillRect(0, 0, W, H);
+    drawText('SPACE でスタート', W / 2, H / 2 + 8, 22, '#fff');
+  }
+}
+
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+// --- Init ---
+resetBall(1);
+ball.dx = 0; ball.dy = 0; // freeze until start
+showMessage('SPACE でスタート');
+gameLoop();
+</script>
+</body>
+</html>
